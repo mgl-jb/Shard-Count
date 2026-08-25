@@ -7,6 +7,7 @@
     <Project Path="src/ShardedCounters.Api/ShardedCounters.Api.csproj" />
     <Project Path="src/ShardedCounters.Core/ShardedCounters.Core.csproj" />
     <Project Path="src/ShardedCounters.Cosmos/ShardedCounters.Cosmos.csproj" />
+    <Project Path="src/ShardedCounters.Functions/ShardedCounters.Functions.csproj" />
     <Project Path="src/ShardedCounters.Redis/ShardedCounters.Redis.csproj" />
     <Project Path="src/ShardedCounters.Tables/ShardedCounters.Tables.csproj" />
   </Folder>
