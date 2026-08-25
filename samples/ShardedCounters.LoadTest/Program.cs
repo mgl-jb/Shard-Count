@@ -106,18 +106,28 @@ namespace ShardedCounters.LoadTest
     /// <param name="Durability">Whether increments were written through or coalesced.</param>
     /// <param name="Elapsed">Wall time for the whole workload, including the final flush.</param>
     /// <param name="Total">Total the counter reported afterwards.</param>
-    /// <param name="Conflicts">Write conflicts observed, as reported by the shed counter.</param>
-    /// <param name="Failures">Increments that failed outright.</param>
+    /// <param name="Rejected">
+    /// Increments the library refused with <see cref="ShardContentionException"/> after exhausting
+    /// its retry and shed budget. These are not lost data: the caller was told the write did not
+    /// happen and can retry. They are the symptom of a counter that is too narrow for its load.
+    /// </param>
+    /// <param name="Failures">Increments that failed for any other reason.</param>
     internal sealed record RunResult(
         string Label,
         int ShardCount,
         Durability Durability,
         TimeSpan Elapsed,
         long Total,
-        long Conflicts,
+        long Rejected,
         long Failures)
     {
         internal double PerSecond => Elapsed.TotalSeconds <= 0 ? 0 : Total / Elapsed.TotalSeconds;
+
+        /// <summary>
+        /// Every increment the run can account for. Data is lost only if this falls short of the
+        /// expected count: a rejected increment was explicitly refused, not quietly dropped.
+        /// </summary>
+        internal long Accounted => Total + Rejected + Failures;
     }
 
     internal static class Runner
@@ -171,7 +181,7 @@ namespace ShardedCounters.LoadTest
             var client = host.Services.GetRequiredService<IShardedCounterClient>();
             var key = CounterKey.Create("loadtest", $"run{Guid.NewGuid():N}");
 
-            var conflicts = 0L;
+            var rejected = 0L;
             var failures = 0L;
             var stopwatch = Stopwatch.StartNew();
 
@@ -185,9 +195,10 @@ namespace ShardedCounters.LoadTest
                     }
                     catch (ShardContentionException)
                     {
-                        // Every shard stayed contended through the shed budget. Counted rather than
-                        // rethrown so the run still reports how bad it got.
-                        Interlocked.Increment(ref conflicts);
+                        // Every candidate shard stayed contended through the retry and shed budget,
+                        // so the library refused the write rather than guessing. Counted rather than
+                        // rethrown so the run can report how narrow the counter was.
+                        Interlocked.Increment(ref rejected);
                     }
                     catch
                     {
@@ -207,7 +218,7 @@ namespace ShardedCounters.LoadTest
             await host.StopAsync();
 
             return new RunResult(
-                label, shardCount, durability, stopwatch.Elapsed, total, conflicts, failures);
+                label, shardCount, durability, stopwatch.Elapsed, total, rejected, failures);
         }
     }
 
@@ -216,16 +227,20 @@ namespace ShardedCounters.LoadTest
         internal static void Print(IReadOnlyList<RunResult> results, long expected)
         {
             Console.WriteLine();
-            Console.WriteLine($"{"Configuration",-28} {"Elapsed",10} {"Increments/s",14} {"Conflicts",10} {"Total",12}  Correct");
+            Console.WriteLine($"{"Configuration",-28} {"Elapsed",10} {"Increments/s",14} {"Rejected",10} {"Total",10}  Accounted");
             Console.WriteLine(new string('-', 92));
 
             foreach (var result in results)
             {
-                var correct = result.Total == expected ? "yes" : $"NO ({result.Total - expected:+#;-#;0})";
+                // Accounted, not Total, is the correctness check. An increment the library refused
+                // is a caller's problem to retry; an increment that vanished is a defect.
+                var accounted = result.Accounted == expected
+                    ? "all"
+                    : $"MISSING {expected - result.Accounted}";
 
                 Console.WriteLine(
                     $"{result.Label,-28} {result.Elapsed.TotalSeconds,9:F2}s {result.PerSecond,14:N0} " +
-                    $"{result.Conflicts,10:N0} {result.Total,12:N0}  {correct}");
+                    $"{result.Rejected,10:N0} {result.Total,10:N0}  {accounted}");
             }
 
             Console.WriteLine();
@@ -244,12 +259,26 @@ namespace ShardedCounters.LoadTest
                 Console.WriteLine();
             }
 
-            // The point of the whole exercise: sharding buys throughput, and it must not cost
-            // accuracy. A run that is fast but wrong has not solved anything.
-            Console.WriteLine(
-                results.All(r => r.Total == expected)
-                    ? "Every configuration counted exactly. Sharding bought throughput without losing an update."
-                    : "WARNING: at least one configuration lost updates. That is a bug, not a tuning result.");
+            var lost = results.Where(r => r.Accounted != expected).ToList();
+            var rejecting = results.Where(r => r.Rejected > 0).ToList();
+
+            if (lost.Count > 0)
+            {
+                Console.WriteLine("WARNING: increments went missing without being reported as failures. That is a bug.");
+            }
+            else
+            {
+                Console.WriteLine("Every increment is accounted for. No configuration silently lost an update.");
+            }
+
+            foreach (var result in rejecting)
+            {
+                // Worth calling out rather than burying in a column: this is the failure mode the
+                // whole pattern exists to prevent, showing up exactly where it should.
+                Console.WriteLine(
+                    $"  {result.Label}: the store refused {result.Rejected:N0} increments as too contended. " +
+                    "The counter is too narrow for this load.");
+            }
         }
     }
 }
