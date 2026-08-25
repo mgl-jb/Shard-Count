@@ -1,0 +1,153 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+jobs:
+  build-and-test:
+    name: Build and test
+    runs-on: ubuntu-latest
+
+    services:
+      # Redis backs the total cache. The fail-open decorator means the library survives without it,
+      # but then the cache tests would silently skip and stop protecting anything.
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Start Azurite
+        # Run natively rather than as a service container: the table endpoint needs to be reachable
+        # on localhost before the integration tests probe for it.
+        run: |
+          npm install -g azurite
+          mkdir -p "$RUNNER_TEMP/azurite"
+          nohup azurite-table \
+            --tableHost 127.0.0.1 --tablePort 10002 \
+            --location "$RUNNER_TEMP/azurite" --silent \
+            > "$RUNNER_TEMP/azurite.log" 2>&1 &
+          for _ in $(seq 1 30); do
+            if curl -s -o /dev/null http://127.0.0.1:10002/devstoreaccount1/Tables; then
+              echo "Azurite is up."
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Azurite did not start." >&2
+          cat "$RUNNER_TEMP/azurite.log" >&2
+          exit 1
+
+      - name: Start the Cosmos DB emulator
+        id: cosmos
+        # Best effort. The emulator image is large and occasionally unavailable, and the Cosmos
+        # suite skips cleanly when it is absent, so a failure here must not fail the build.
+        continue-on-error: true
+        run: |
+          docker run -d --name cosmos-emulator -p 8081:8081 \
+            mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator:vnext-preview
+          for _ in $(seq 1 60); do
+            if curl -s -o /dev/null http://127.0.0.1:8081/; then
+              echo "Cosmos emulator is up."
+              echo "available=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Cosmos emulator did not become ready; its tests will skip." >&2
+          echo "available=false" >> "$GITHUB_OUTPUT"
+
+      - name: Restore
+        run: dotnet restore
+
+      - name: Build
+        run: dotnet build --no-restore --configuration Release
+
+      - name: Verify formatting
+        run: dotnet format --verify-no-changes --no-restore
+
+      - name: Unit tests
+        run: >-
+          dotnet test tests/ShardedCounters.UnitTests
+          --no-build --configuration Release
+          --logger "trx;LogFileName=unit.trx"
+          --collect:"XPlat Code Coverage"
+          --results-directory ./TestResults
+
+      - name: Integration tests
+        run: >-
+          dotnet test tests/ShardedCounters.IntegrationTests
+          --no-build --configuration Release
+          --logger "trx;LogFileName=integration.trx"
+          --collect:"XPlat Code Coverage"
+          --results-directory ./TestResults
+
+      - name: Report skipped emulator suites
+        if: always()
+        run: |
+          if [ "${{ steps.cosmos.outputs.available }}" != "true" ]; then
+            echo "::warning::The Cosmos DB emulator was unavailable, so its integration tests were skipped."
+          fi
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: ./TestResults
+          if-no-files-found: warn
+
+      - name: Emulator logs on failure
+        if: failure()
+        run: |
+          echo "--- Azurite ---"
+          cat "$RUNNER_TEMP/azurite.log" 2>/dev/null || echo "(none)"
+          echo "--- Cosmos emulator ---"
+          docker logs cosmos-emulator 2>&1 | tail -50 || echo "(not running)"
+
+  validate-infrastructure:
+    name: Validate Bicep
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the Bicep CLI
+        run: |
+          curl -sSL -o /usr/local/bin/bicep \
+            https://github.com/Azure/bicep/releases/latest/download/bicep-linux-x64
+          chmod +x /usr/local/bin/bicep
+          bicep --version
+
+      - name: Build the template
+        # Warnings are treated as errors here for the same reason they are in the C# build: an
+        # unchecked warning in a template is a deployment that fails after it has already started
+        # creating resources.
+        run: bicep build infra/main.bicep --outfile /dev/null
+
+      - name: Lint the modules
+        run: |
+          for module in infra/modules/*.bicep; do
+            echo "Building $module"
+            bicep build "$module" --outfile /dev/null
+          done
