@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>ShardedCounters</RootNamespace>
+    <Description>Storage-agnostic contracts for the sharded counter pattern. No Azure dependencies.</Description>
+  </PropertyGroup>
+
+</Project>

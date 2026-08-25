@@ -1,0 +1,26 @@
+# Build output
+bin/
+obj/
+[Dd]ebug/
+[Rr]elease/
+artifacts/
+TestResults/
+*.user
+
+# Tooling
+.vs/
+.vscode/
+.idea/
+*.swp
+
+# Local settings and secrets
+local.settings.json
+appsettings.Development.local.json
+*.env
+
+# Azure Functions
+.azurefunctions/
+azurite-data/
+__azurite_db*.json
+__blobstorage__/
+__queuestorage__/

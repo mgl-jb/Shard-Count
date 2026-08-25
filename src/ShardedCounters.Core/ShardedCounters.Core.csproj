@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>ShardedCounters</RootNamespace>
+    <Description>Sharded counter engine: shard selection, write-behind coalescing, idempotency, time bucketing, adaptive sharding, and an in-memory store. No Azure dependencies.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ShardedCounters.Abstractions\ShardedCounters.Abstractions.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Options" />
+    <PackageReference Include="Microsoft.Extensions.Options.DataAnnotations" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ShardedCounters.UnitTests" />
+    <InternalsVisibleTo Include="ShardedCounters.IntegrationTests" />
+  </ItemGroup>
+
+</Project>
