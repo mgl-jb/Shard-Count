@@ -1,9 +1,18 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
+    <RootNamespace>ShardedCounters.Redis</RootNamespace>
+    <Description>Redis total cache for sharded counters. Turns the O(shards) read the pattern creates back into an O(1) lookup, bounded stale by a short TTL.</Description>
   </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ShardedCounters.Core\ShardedCounters.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="StackExchange.Redis" />
+    <PackageReference Include="Microsoft.Extensions.Options" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+  </ItemGroup>
 
 </Project>
