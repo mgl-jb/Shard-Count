@@ -158,8 +158,12 @@ public sealed class CosmosShardStore : IShardStore
 
         // SUM runs in the service, so only the aggregate crosses the wire rather than one document
         // per shard. This is what keeps a wide counter's read affordable.
+        //
+        // "value" is a reserved word in the Cosmos SQL dialect, so the property must be reached
+        // with bracket notation. Written as c.value the query is rejected outright as a syntax
+        // error near 'value'.
         var query = new QueryDefinition(
-                "SELECT VALUE SUM(c.value) FROM c WHERE c.counterId = @counterId AND c.epoch = @epoch AND c.docType = @docType")
+                "SELECT VALUE SUM(c[\"value\"]) FROM c WHERE c.counterId = @counterId AND c.epoch = @epoch AND c.docType = @docType")
             .WithParameter("@counterId", key.CounterId)
             .WithParameter("@epoch", epoch)
             .WithParameter("@docType", ShardDocument.ShardType);
@@ -226,7 +230,7 @@ public sealed class CosmosShardStore : IShardStore
         // GROUP BY lets the service fold every shard of every bucket into one row per bucket.
         var query = new QueryDefinition(
                 """
-                SELECT c.bucket AS bucket, SUM(c.value) AS total
+                SELECT c.bucket AS bucket, SUM(c["value"]) AS total
                 FROM c
                 WHERE c.family = @family AND c.epoch = @epoch AND c.docType = @docType
                   AND c.bucket >= @low AND c.bucket < @high

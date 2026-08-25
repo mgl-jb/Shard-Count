@@ -21,9 +21,16 @@ public static class Emulators
         "AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;" +
         "TableEndpoint=http://127.0.0.1:10002/devstoreaccount1;";
 
-    /// <summary>Well-known Cosmos DB emulator endpoint and key.</summary>
+    /// <summary>
+    /// Well-known Cosmos DB emulator endpoint and key.
+    /// </summary>
+    /// <remarks>
+    /// The Linux "vnext" emulator serves plain HTTP on 8081, unlike the older Windows emulator that
+    /// terminated TLS with a self-signed certificate. Pointing at https here fails to connect
+    /// rather than failing certificate validation, which is a confusing way to discover the change.
+    /// </remarks>
     public const string CosmosConnectionString =
-        "AccountEndpoint=https://127.0.0.1:8081/;" +
+        "AccountEndpoint=http://127.0.0.1:8081/;" +
         "AccountKey=C2y6yDjf5/R+ob0N8A7Cgv30VRDJIWEHLM+4QDU5DE2nQ9nDuVTqobD4b8mGGyPMbIZnqyMsEcaGQy67XIw/Jw==;";
 
     /// <summary>Local Redis endpoint.</summary>
@@ -67,14 +74,16 @@ public static class Emulators
         return ConnectionMultiplexer.Connect(configuration);
     }
 
-    /// <summary>Opens a Cosmos client that accepts the emulator's self-signed certificate.</summary>
+    /// <summary>Opens a Cosmos client against the local emulator.</summary>
     public static CosmosClient OpenCosmos() =>
         new(
             CosmosConnectionString,
             new CosmosClientOptions
             {
-                ServerCertificateCustomValidationCallback = (_, _, _) => true,
+                // Gateway mode is required: the emulator does not offer direct-mode replicas.
                 ConnectionMode = ConnectionMode.Gateway,
+                ServerCertificateCustomValidationCallback = (_, _, _) => true,
+                LimitToEndpoint = true,
                 UseSystemTextJsonSerializerWithOptions = new System.Text.Json.JsonSerializerOptions(),
             });
 
