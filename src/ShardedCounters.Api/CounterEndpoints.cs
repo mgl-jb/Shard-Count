@@ -1,4 +1,3 @@
-using System.Globalization;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 
@@ -362,10 +361,4 @@ public static class CounterEndpoints
             ? 1
             : Math.Round(magnitudes.Max() / mean, 3, MidpointRounding.AwayFromZero);
     }
-}
-
-/// <summary>Culture-invariant helpers shared by the endpoints.</summary>
-internal static class Formatting
-{
-    internal static string ToInvariant(this long value) => value.ToString(CultureInfo.InvariantCulture);
 }
